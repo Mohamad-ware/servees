@@ -1,4 +1,4 @@
-"""One generic graph search, written by us (brief section 3, Lens 1).
+"""One generic graph search, written by us .
 
 DFS, BFS, UCS, greedy and A* are the SAME function with a different fringe.
 Two rules from the brief:

@@ -1,7 +1,7 @@
 from  __future__ import annotations
 
 from search.problem import RidesProblem
-from tests.test_problem import problem 
+
 
 MAX_RIDERS = 5   # the maximum number of riders in any search instance
 
