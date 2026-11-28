@@ -3,6 +3,31 @@
   "shift": {"start": "07:30", "length_minutes": 120},
   "car": {"seats": 4, "fuel_L_per_100km": 10.5, "start": "hamra"},
   "economics": {"currency": "LBP", "fare": 250000, "servicein_km": 3.0, "fuel_price_per_L": 112100},
+    "search": {
+    "instances": {
+      "tiny": [
+        {"id": "r1", "from": "cola", "to": "hamra"},
+        {"id": "r2", "from": "sassine", "to": "dora"},
+        {"id": "r3", "from": "verdun", "to": "downtown"}
+      ],
+      "demo": [
+        {"id": "r1", "from": "cola", "to": "hamra"},
+        {"id": "r2", "from": "sassine", "to": "dora"},
+        {"id": "r3", "from": "verdun", "to": "downtown"},
+        {"id": "r4", "from": "mazraa", "to": "badaro"},
+        {"id": "r5", "from": "dora", "to": "gemmayzeh"}
+      ],
+      "large": [
+        {"id": "r1", "from": "cola", "to": "hamra"},
+        {"id": "r2", "from": "sassine", "to": "dora"},
+        {"id": "r3", "from": "verdun", "to": "downtown"},
+        {"id": "r4", "from": "mazraa", "to": "badaro"},
+        {"id": "r5", "from": "dora", "to": "gemmayzeh"},
+        {"id": "r6", "from": "ras_beirut", "to": "cola"},
+        {"id": "r7", "from": "badaro", "to": "sassine"}
+      ]
+    }
+  },
   "locations": [
     {"id": "hamra", "name": "Hamra", "lat": 33.8963, "lon": 35.4823},
     {"id": "ras_beirut", "name": "Ras Beirut (AUB)", "lat": 33.9008, "lon": 35.481},
