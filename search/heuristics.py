@@ -5,8 +5,9 @@ Admissible = never more than the true remaining cost h*(state).
 Each one is built from shortest distances d(a, b) (Floyd-Warshall, world/city.py).
 
   h_solo : relax "every rider must be served"  -> serve only the hardest rider.
-  h_mst  : relax "visit the stops in a valid order along one route"
-           -> connect the stops still to visit with a minimum spanning tree.
+    h_mst  : relax "visit the stops in a valid order along one route"
+           -> drive to the nearest stop still to visit, then connect all of
+              them with a minimum spanning tree.
   h_max  : the larger of the two; the max of admissible heuristics is admissible.
   h_sum  : add up every rider's solo cost. NOT admissible: shared driving is
            counted once per rider (counterexample in the tests and the report).
@@ -47,19 +48,27 @@ def h_sum(problem: RidesProblem) -> Heuristic:
 
 
 def h_mst(problem: RidesProblem) -> Heuristic:
-    """Relaxation: any route visiting the remaining stops is a tree over them, so it costs >= the MST."""
+    """Relaxation: forget the pickup-before-drop-off order; just reach every remaining stop.
+
+    Any real route first drives from the car to one remaining stop (at least the
+    distance to the NEAREST one), then passes through all the others, and a path
+    through them is a tree over them (at least the minimum spanning tree).
+    """
     d = problem.city.distance
 
     def h(state: State) -> float:
-        # The stops the car must still reach, plus where it is now.
-        points = {state.stop}
+        # The stops the car must still reach (not the car's own stop).
+        points = set()
         for r, st in zip(problem.riders, state.status):
             if st == WAITING:
                 points.add(r.pickup)
                 points.add(r.dropoff)
             elif st == ON_BOARD:
                 points.add(r.dropoff)
-        return _mst_weight(sorted(points), d)
+        if not points:
+            return 0.0
+        to_nearest = min(d(state.stop, p) for p in points)
+        return to_nearest + _mst_weight(sorted(points), d)
     return h
 
 
