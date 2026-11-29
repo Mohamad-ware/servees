@@ -1,0 +1,31 @@
+Lens 1: search results (commit a96707b). Regenerate: python experiments.py --search
+
+State space size (reachable states, measured by BFS):
+  tiny   3 riders:     324 (upper bound 12 x 3^3 = 324)
+  demo   5 riders:   2,904 (upper bound 12 x 3^5 = 2,916)
+  large  7 riders:  25,056 (upper bound 12 x 3^7 = 26,244)
+
+Admissibility and consistency (exact h* of every state):
+  -- tiny
+  zero  admissible: yes   consistent: yes
+  solo  admissible: yes   consistent: yes
+  mst   admissible: yes   consistent: yes
+  max   admissible: yes   consistent: yes
+  sum   admissible: NO   consistent: NO
+        counterexample: overestimates h*: h = 19 > 13 at State(stop='sassine', status=(1, 2, 1))
+        counterexample: drops too fast on 'drive verdun' (cost 4): h = 55 > 54 at State(stop='hamra', status=(0, 0, 0))
+  -- demo
+  zero  admissible: yes   consistent: yes
+  solo  admissible: yes   consistent: yes
+  mst   admissible: yes   consistent: yes
+  max   admissible: yes   consistent: yes
+  sum   admissible: NO   consistent: NO
+        counterexample: overestimates h*: h = 17 > 10 at State(stop='hamra', status=(2, 2, 1, 2, 1))
+        counterexample: drops too fast on 'drive verdun' (cost 4): h = 96 > 95 at State(stop='hamra', status=(0, 0, 0, 0, 0))
+
+Done-when checks for Phase 1:
+  [PASS] large instance has >= 10,000 reachable states (25,056)
+  [PASS] exhaustive solver, UCS and A* agree on demo (49 min)
+  [PASS] demo: A* (max) cost 49 = UCS cost 49, 58 vs 2,244 expanded (97% fewer, need >= 50%)
+  [PASS] large: A* (max) cost 55 = UCS cost 55, 154 vs 19,715 expanded (99% fewer, need >= 50%)
+  [PASS] demo instance: slowest algorithm takes 0.21 s (live demo needs seconds)

@@ -59,3 +59,48 @@ def _finish(ax: Axes, config: Config, cmap) -> None:
     ax.margins(x=0.06, y=0.15)                 # room for labels at the edges
     if ax.get_legend_handles_labels()[0]:
         ax.legend(loc="upper right")
+
+
+
+#  Lens 1: search
+OPTIMAL_COLOUR = "#257de0"        # blue: the run returned the optimal cost
+NOT_OPTIMAL_COLOUR = "#9c9c9c"    # grey + hatching: it did not (never colour alone)
+
+
+def plot_search_expansions(rows: list[dict], instances: list[str], optimum: dict[str, float]) -> Figure:
+    """Expanded states per algorithm, one panel per instance, log scale.
+
+    A bar is blue when that run found the optimal cost, grey and hatched when it did not.
+    """
+    fig, axes = plt.subplots(1, len(instances), figsize=(12, 5.2), sharey=True)
+    for ax, instance in zip(axes, instances):
+        runs = [r for r in rows if r["instance"] == instance]
+        labels = [r["algo"] if r["heuristic"] == "-" else f"{r['algo']} ({r['heuristic']})" for r in runs]
+        values = [int(r["expanded"]) for r in runs]
+        good = [float(r["cost"]) == optimum[instance] for r in runs]
+        y = list(range(len(runs)))[::-1]                     # first run at the top
+        for yi, v, ok in zip(y, values, good):
+            ax.barh(yi, v, height=0.6, color=OPTIMAL_COLOUR if ok else NOT_OPTIMAL_COLOUR,
+                    hatch=None if ok else "///", edgecolor="white", linewidth=0)
+        for yi, v, r in zip(y, values, runs):               # value at the bar's tip
+            ax.text(v * 1.12, yi, f"{v:,}  ·  {float(r['cost']):g} min", va="center",
+                    fontsize=8.5, color="#191919")
+        ax.set_xscale("log")
+        ax.set_xlim(10, max(values) * 12)
+        ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+        ax.set_yticks(y, labels)
+        ax.set_title(f"{instance}: optimum {optimum[instance]:g} min", fontsize=11, loc="left")
+        ax.set_xlabel("states expanded (log scale)")
+        ax.grid(axis="x", color="#e6e6e6", linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(axis="y", length=0)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=OPTIMAL_COLOUR),
+               plt.Rectangle((0, 0), 1, 1, facecolor=NOT_OPTIMAL_COLOUR, hatch="///", edgecolor="white")]
+    fig.legend(handles, ["returns the optimal cost", "does not"], loc="upper right", frameon=False,
+               ncols=2, fontsize=9)
+    fig.suptitle("A* with h_max finds the optimum while expanding 99% fewer states than UCS",
+                 x=0.01, ha="left", fontsize=12.5, fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    return fig
