@@ -9,6 +9,8 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from game.agents import DRIVERS, Counter, make_rival, play_game
+from game.game import RIVAL, US, ServeesGame, random_riders
 from search.heuristics import HEURISTICS
 from search.problem import make_problem
 from search.search import astar, bfs, dfs, greedy, ucs
@@ -103,3 +105,39 @@ def solve_search(config: Config, city: City, instance: str, algo: str,
         "expanded": result.expanded, "cost": result.cost, "seconds": seconds,
         "actions": [str(a) for a in result.actions], "route": route,
     }
+
+
+
+# ------------------------------------------------------------------ Lens 2: the game
+def game_for(config: Config, city: City, scene: str | None = None, seed: int = 0,
+             rival_start: str | None = None, first: int | None = None) -> ServeesGame:
+    """A fixed scene from the config, or random riders drawn from the demand data with `seed`."""
+    g = config.game
+    if scene is not None:
+        if scene not in g.scenes:
+            raise ConfigError(f"no game scene '{scene}'; have {list(g.scenes)}")
+        riders, start = g.scenes[scene].riders, g.scenes[scene].rival_start
+    else:
+        riders, start = random_riders(config, seed, g.riders_per_game), g.rival_start
+    rival_start = rival_start or start
+    if rival_start not in city.ids:
+        raise ConfigError(f"unknown rival start '{rival_start}'")
+    first = seed % 2 if first is None else first          # alternate who moves first
+    return ServeesGame(config, city, riders, config.car.start, rival_start, first)
+
+
+def play_one(game: ServeesGame, driver: str, rival: str, depth: int, seed: int) -> dict:
+    """Play one game; return its result as one row of the results format."""
+    counter = Counter()
+    record = play_game(game, DRIVERS[driver](depth, counter), make_rival(rival, depth, seed))
+    return {
+        "lens": "game", "instance": f"depth{depth}", "algo": driver, "heuristic": f"rival-{rival}",
+        "expanded": counter.nodes, "cost": record.utility, "seed": seed,
+        "log": record.log, "earned": record.earned,
+    }
+
+
+def play_games(config: Config, city: City, driver: str, rival: str, depth: int,
+               seeds: range) -> list[dict]:
+    """The same seeds (same riders, same first mover) for every driver/rival pair."""
+    return [play_one(game_for(config, city, seed=s), driver, rival, depth, s) for s in seeds]

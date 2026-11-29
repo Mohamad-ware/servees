@@ -11,8 +11,9 @@ from world.city import City
 from world.config import Config
 
 
-def draw_map(config: Config, city: City, route: list[str] | None = None) -> Figure:
-    """Draw stops and roads; road colour shows jam probability, a route is drawn on top."""
+def draw_map(config: Config, city: City, route: list[str] | None = None,
+             rival_route: list[str] | None = None, route_label: str = "shortest route") -> Figure:
+    """Draw stops and roads; road colour shows jam probability, routes are drawn on top."""
     fig, ax = plt.subplots(figsize=(12, 7))
     cmap = plt.get_cmap("RdYlGn_r")            # green = rarely jammed, red = often jammed
 
@@ -28,7 +29,12 @@ def draw_map(config: Config, city: City, route: list[str] | None = None) -> Figu
     if route:
         xs = [city.coords[s][0] for s in route]
         ys = [city.coords[s][1] for s in route]
-        ax.plot(xs, ys, color="tab:blue", linewidth=7, alpha=0.45, zorder=2, label="shortest route")
+        ax.plot(xs, ys, color="tab:blue", linewidth=7, alpha=0.45, zorder=2, label=route_label)
+    if rival_route:
+        xs = [city.coords[s][0] for s in rival_route]
+        ys = [city.coords[s][1] for s in rival_route]
+        ax.plot(xs, ys, color="tab:purple", linewidth=4, alpha=0.6, zorder=2, linestyle="--",
+                label="rival's route")
 
     # 3. Stops: dot size grows with passenger rate, so busy hubs stand out.
     rate = {d.at: d.lambda_per_hour for d in config.demand}
