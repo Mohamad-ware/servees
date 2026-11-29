@@ -100,3 +100,42 @@ def test_disconnected_map(tmp_path):
     raw["roads"] = [r for r in raw["roads"] if "dora" not in (r["a"], r["b"])]
     with pytest.raises(ConfigError, match="not connected"):
         load_config(write_raw(raw, tmp_path))
+
+
+
+
+# ---------------------------------------------------------------- search instances
+def test_search_instances_load():
+    config = load_config(CONFIG_DIR / "morning.json")
+    sizes = {name: len(riders) for name, riders in config.search_instances.items()}
+    assert sizes == {"tiny": 3, "demo": 5, "large": 7}
+    first = config.search_instances["tiny"][0]
+    assert (first.id, first.pickup, first.dropoff) == ("r1", "cola", "hamra")
+
+
+def test_rider_unknown_stop(tmp_path):
+    raw = read_raw()
+    raw["search"]["instances"]["tiny"][0]["to"] = "jounieh"
+    with pytest.raises(ConfigError, match="unknown stop"):
+        load_config(write_raw(raw, tmp_path))
+
+
+def test_rider_same_pickup_and_dropoff(tmp_path):
+    raw = read_raw()
+    raw["search"]["instances"]["tiny"][0]["to"] = "cola"
+    with pytest.raises(ConfigError, match="picked up where"):
+        load_config(write_raw(raw, tmp_path))
+
+
+def test_rider_duplicate_id(tmp_path):
+    raw = read_raw()
+    raw["search"]["instances"]["tiny"][1]["id"] = "r1"
+    with pytest.raises(ConfigError, match="same id"):
+        load_config(write_raw(raw, tmp_path))
+
+
+def test_empty_instance(tmp_path):
+    raw = read_raw()
+    raw["search"]["instances"]["tiny"] = []
+    with pytest.raises(ConfigError, match="at least one rider"):
+        load_config(write_raw(raw, tmp_path))

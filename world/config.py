@@ -74,6 +74,14 @@ class Shift:
     start: str
     length_minutes: int
 
+@dataclass(frozen=True)
+class Rider:
+    """One passenger for the search lens: picked up at `pickup`, dropped at `dropoff`."""
+    id: str
+    pickup: str
+    dropoff: str
+
+
 
 @dataclass(frozen=True)
 class Config:
@@ -85,6 +93,7 @@ class Config:
     locations: tuple[Location, ...]
     roads: tuple[Road, ...]
     demand: tuple[Demand, ...]
+    search_instances: dict[str, tuple[Rider, ...]]   # instance name -> its riders
 
     def location_ids(self) -> list[str]:
         """Return the stop ids in file order."""
@@ -113,6 +122,10 @@ def load_config(path: str | Path) -> Config:
             locations=tuple(Location(**x) for x in raw["locations"]),
             roads=tuple(Road(**x) for x in raw["roads"]),
             demand=tuple(Demand(**x) for x in raw["demand"]),
+            search_instances={
+                name: tuple(Rider(id=r["id"], pickup=r["from"], dropoff=r["to"]) for r in riders)
+                for name, riders in raw["search"]["instances"].items()
+            },
         )
     except KeyError as e:          # a required key is missing
         raise ConfigError(f"{path.name}: missing key {e}") from e
@@ -188,6 +201,22 @@ def validate(config: Config) -> None:
     # 5. The map is connected: every stop can be reached from the first one.
     if not _is_connected(ids, config.roads):
         raise ConfigError("the map is not connected: some stops cannot be reached")
+    
+    # 6. Search instances: at least one rider each, unique ids, real trips between known stops.
+    if not config.search_instances:
+        raise ConfigError("search: at least one instance is needed")
+    for name, riders in config.search_instances.items():
+        label = f"search instance '{name}'"
+        if not riders:
+            raise ConfigError(f"{label}: needs at least one rider")
+        rider_ids = [r.id for r in riders]
+        if len(set(rider_ids)) != len(rider_ids):
+            raise ConfigError(f"{label}: two riders have the same id")
+        for r in riders:
+            if r.pickup not in known or r.dropoff not in known:
+                raise ConfigError(f"{label}: rider {r.id} uses an unknown stop")
+            if r.pickup == r.dropoff:
+                raise ConfigError(f"{label}: rider {r.id} is picked up where they are dropped off")
 
 
 def _is_connected(ids: list[str], roads: tuple[Road, ...]) -> bool:
