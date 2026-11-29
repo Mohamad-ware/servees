@@ -11,8 +11,9 @@ from world.city import City
 from world.config import Config
 
 
-def draw_map(config: Config, city: City, route: list[str] | None = None) -> Figure:
-    """Draw stops and roads; road colour shows jam probability, a route is drawn on top."""
+def draw_map(config: Config, city: City, route: list[str] | None = None,
+             rival_route: list[str] | None = None, route_label: str = "shortest route") -> Figure:
+    """Draw stops and roads; road colour shows jam probability, routes are drawn on top."""
     fig, ax = plt.subplots(figsize=(12, 7))
     cmap = plt.get_cmap("RdYlGn_r")            # green = rarely jammed, red = often jammed
 
@@ -28,7 +29,12 @@ def draw_map(config: Config, city: City, route: list[str] | None = None) -> Figu
     if route:
         xs = [city.coords[s][0] for s in route]
         ys = [city.coords[s][1] for s in route]
-        ax.plot(xs, ys, color="tab:blue", linewidth=7, alpha=0.45, zorder=2, label="shortest route")
+        ax.plot(xs, ys, color="tab:blue", linewidth=7, alpha=0.45, zorder=2, label=route_label)
+    if rival_route:
+        xs = [city.coords[s][0] for s in rival_route]
+        ys = [city.coords[s][1] for s in rival_route]
+        ax.plot(xs, ys, color="tab:purple", linewidth=4, alpha=0.6, zorder=2, linestyle="--",
+                label="rival's route")
 
     # 3. Stops: dot size grows with passenger rate, so busy hubs stand out.
     rate = {d.at: d.lambda_per_hour for d in config.demand}
@@ -103,4 +109,39 @@ def plot_search_expansions(rows: list[dict], instances: list[str], optimum: dict
     fig.suptitle("A* with h_max finds the optimum while expanding 99% fewer states than UCS",
                  x=0.01, ha="left", fontsize=12.5, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.95))
+    return fig
+
+
+
+# ---------------------------------------------------------------- Lens 2: the game
+DRIVER_COLOURS = {"minimax": "#257de0", "expectimax": "#f47230"}   # blue, orange
+
+
+def plot_game_2x2(cells: dict[tuple[str, str], tuple[float, float]], games: int) -> Figure:
+    """Mean utility (thousand LBP) with its 95% interval, per rival and per driver."""
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+    rivals = ["optimal", "random"]
+    names = {"optimal": "rival plays to beat us", "random": "rival moves at random"}
+    for k, driver in enumerate(["minimax", "expectimax"]):
+        for i, rival in enumerate(rivals):
+            mean, half = cells[(driver, rival)]
+            x = i + (k - 0.5) * 0.28                           # the two drivers side by side
+            ax.errorbar(x, mean / 1000, yerr=half / 1000, fmt="o", markersize=8, capsize=6,
+                        color=DRIVER_COLOURS[driver], elinewidth=2,
+                        label=driver if i == 0 else None)
+            ax.text(x + 0.05, mean / 1000, f"{mean / 1000:+,.0f}k", va="center", fontsize=9,
+                    color="#191919")
+    ax.axhline(0, color="#9c9c9c", linewidth=1)
+    ax.set_xticks(range(len(rivals)), [names[r] for r in rivals])
+    ax.set_xlim(-0.6, len(rivals) - 0.4)
+    ax.set_ylabel("our fares minus the rival's (thousand LBP)")
+    ax.grid(axis="y", color="#e6e6e6", linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.legend(title="our driver", frameon=False, loc="upper left")
+    ax.set_title("Expectimax earns more against a random rival; against a rival who plays\n"
+                 f"to beat us, both drivers lose (mean and 95% interval, {games} games per cell)",
+                 fontsize=11, loc="left")
+    fig.tight_layout()
     return fig

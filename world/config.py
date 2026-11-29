@@ -82,6 +82,26 @@ class Rider:
     dropoff: str
 
 
+@dataclass(frozen=True)
+class Scene:
+    """A fixed game situation: where the rival starts and which riders wait."""
+    rival_start: str
+    riders: tuple[Rider, ...]
+
+
+@dataclass(frozen=True)
+class GameSettings:
+    """Lens 2: the two-car game. Times are in minutes."""
+    shift_minutes: float      # the game ends when both cars reach this clock
+    stop_minutes: float       # time to pick up or drop off a rider
+    wait_minutes: float       # time a car spends when it chooses to wait
+    rival_start: str
+    riders_per_game: int      # riders drawn from the demand data in each random game
+    depth: int                # default search depth (number of moves looked ahead)
+    scenes: dict[str, Scene]  # fixed situations, e.g. the comparison scene
+
+
+
 
 @dataclass(frozen=True)
 class Config:
@@ -94,15 +114,16 @@ class Config:
     roads: tuple[Road, ...]
     demand: tuple[Demand, ...]
     search_instances: dict[str, tuple[Rider, ...]]   # instance name -> its riders
+    game: GameSettings
 
     def location_ids(self) -> list[str]:
         """Return the stop ids in file order."""
         return [loc.id for loc in self.locations]
 
 
-# ---------------------------------------------------------------------------
+
 # Loading
-# ---------------------------------------------------------------------------
+
 def load_config(path: str | Path) -> Config:
     """Read a JSON config file, build a Config, validate it and return it."""
     path = Path(path)
@@ -126,6 +147,7 @@ def load_config(path: str | Path) -> Config:
                 name: tuple(Rider(id=r["id"], pickup=r["from"], dropoff=r["to"]) for r in riders)
                 for name, riders in raw["search"]["instances"].items()
             },
+            game=_load_game(raw["game"]),
         )
     except KeyError as e:          # a required key is missing
         raise ConfigError(f"{path.name}: missing key {e}") from e
@@ -134,6 +156,20 @@ def load_config(path: str | Path) -> Config:
 
     validate(config)
     return config
+
+def _riders(rows: list[dict]) -> tuple[Rider, ...]:
+    """JSON rider rows -> Rider objects ("from"/"to" become pickup/dropoff)."""
+    return tuple(Rider(id=r["id"], pickup=r["from"], dropoff=r["to"]) for r in rows)
+
+
+def _load_game(g: dict) -> GameSettings:
+    """The "game" section of the JSON file."""
+    scenes = {name: Scene(rival_start=sc["rival_start"], riders=_riders(sc["riders"]))
+              for name, sc in g["scenes"].items()}
+    return GameSettings(shift_minutes=g["shift_minutes"], stop_minutes=g["stop_minutes"],
+                        wait_minutes=g["wait_minutes"], rival_start=g["rival_start"],
+                        riders_per_game=g["riders_per_game"], depth=g["depth"], scenes=scenes)
+
 
 
 # ---------------------------------------------------------------------------
@@ -217,6 +253,22 @@ def validate(config: Config) -> None:
                 raise ConfigError(f"{label}: rider {r.id} uses an unknown stop")
             if r.pickup == r.dropoff:
                 raise ConfigError(f"{label}: rider {r.id} is picked up where they are dropped off")
+
+    
+    # 7. Game: positive times (a zero-minute wait could loop forever), known stops, real trips.
+    g = config.game
+    if g.shift_minutes <= 0 or g.stop_minutes <= 0 or g.wait_minutes <= 0:
+        raise ConfigError("game: shift, stop and wait minutes must be > 0")
+    if g.riders_per_game < 1 or g.depth < 1:
+        raise ConfigError("game: riders_per_game and depth must be >= 1")
+    if g.rival_start not in known:
+        raise ConfigError(f"game: rival starts at unknown location '{g.rival_start}'")
+    for name, scene in g.scenes.items():
+        if scene.rival_start not in known:
+            raise ConfigError(f"game scene '{name}': rival starts at unknown location")
+        for r in scene.riders:
+            if r.pickup not in known or r.dropoff not in known or r.pickup == r.dropoff:
+                raise ConfigError(f"game scene '{name}': rider {r.id} needs two different known stops")
 
 
 def _is_connected(ids: list[str], roads: tuple[Road, ...]) -> bool:

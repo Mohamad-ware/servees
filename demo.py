@@ -6,6 +6,8 @@ Examples:
     python demo.py --instance demo --algo astar --heuristic max
     python demo.py --instance demo --algo all
     python demo.py --instance demo --rider r2=badaro:hamra --road hamra-verdun=10
+    python demo.py --game comparison --driver expectimax --rival optimal
+    python demo.py --game random --seed 3 --depth 2 --rival random
 """
 from __future__ import annotations
 
@@ -36,6 +38,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="search algorithm, or 'all' for a comparison table")
     p.add_argument("--heuristic", default="max", choices=list(HEURISTICS),
                    help="heuristic for greedy and A*")
+    # Lens 2: the game
+    p.add_argument("--game", help="'random' (riders drawn from the demand data) or a scene "
+                                  "from the config, e.g. comparison")
+    p.add_argument("--seed", type=int, default=0, help="which random game (riders, first mover)")
+    p.add_argument("--driver", default="minimax", choices=["minimax", "expectimax"],
+                   help="our car's search: assumes an optimal or a random rival")
+    p.add_argument("--rival", default="optimal", choices=["optimal", "random"],
+                   help="what the rival really does")
+    p.add_argument("--depth", type=int, help="game search depth (default: from the config)")
+    p.add_argument("--rival-start", help="move the rival's car to this stop")
+    p.add_argument("--first", choices=["us", "rival"], help="who moves first on equal clocks")
     # Live changes (the instructor's 'move an item' and 'change a cost')
     p.add_argument("--rider", action="append", default=[], metavar="ID=FROM:TO",
                    help="move rider ID (or add it if new), e.g. r2=sassine:dora; repeatable")
@@ -85,6 +98,27 @@ def run_search(args: argparse.Namespace, config, city) -> list[str] | None:
     return r["route"]
 
 
+def run_game(args: argparse.Namespace, config, city) -> tuple[list[str], list[str]]:
+    """Play one game; print every move; return both cars' routes to draw."""
+    depth = args.depth or config.game.depth
+    first = None if args.first is None else (0 if args.first == "us" else 1)
+    scene = None if args.game == "random" else args.game
+    game = services.game_for(config, city, scene, args.seed, args.rival_start, first)
+    print(f"Game '{args.game}' (seed {args.seed}): us at {game.start.stops[0]}, "
+          f"rival at {game.start.stops[1]}, depth {depth}")
+    print("  riders: " + ", ".join(f"{r.pickup}->{r.dropoff}" for r in game.riders))
+    r = services.play_one(game, args.driver, args.rival, depth, args.seed)
+    routes: list[list[str]] = [[game.start.stops[0]], [game.start.stops[1]]]
+    for player, clock, move in r["log"]:
+        print(f"  {clock:5.1f} min  {'us   ' if player == 0 else 'rival'}  {move}")
+        if move.startswith("drive "):
+            routes[player].append(move.split()[1])
+    us, them = r["earned"]
+    print(f"Result ({args.driver} vs {args.rival} rival): us {us:,.0f} LBP, rival {them:,.0f} LBP, "
+          f"utility {r['cost']:+,.0f} LBP; our search visited {r['expanded']:,} nodes")
+    return routes[0], routes[1]
+
+
 def main(argv: list[str] | None = None) -> None:
     """Load the world, apply live changes, run what the flags ask, draw the map."""
     args = parse_args(argv)
@@ -97,8 +131,14 @@ def main(argv: list[str] | None = None) -> None:
     city = services.City(config)
     print(f"Loaded '{config.name}': {len(city.ids)} stops, {len(config.roads)} roads")
 
-    route = None
-    if args.instance:
+    route, rival_route, label = None, None, "shortest route"
+    if args.game:
+        try:
+            route, rival_route = run_game(args, config, city)
+        except ConfigError as e:
+            sys.exit(f"Live change refused: {e}")
+        label = "our route"
+    elif args.instance:
         route = run_search(args, config, city)
     elif args.start and args.goal:
         r = services.shortest_route(city, args.start, args.goal, args.weight)
@@ -106,7 +146,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Shortest route by {args.weight}: {' -> '.join(route)}")
         print(f"  {r['km']:.1f} km, {r['min_normal']:g} min without jams")
 
-    fig = viz.draw_map(config, city, route)
+    fig = viz.draw_map(config, city, route, rival_route, label)
     if args.save:
         fig.savefig(args.save, dpi=150, bbox_inches="tight")
         print(f"Saved {args.save}")

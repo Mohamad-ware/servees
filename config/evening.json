@@ -27,6 +27,22 @@
         {"id": "r7", "from": "badaro", "to": "sassine"}
       ]
     }
+  },  "game": {
+    "shift_minutes": 45,
+    "stop_minutes": 1,
+    "wait_minutes": 2,
+    "rival_start": "cola",
+    "riders_per_game": 6,
+    "depth": 4,
+    "scenes": {
+      "comparison": {
+        "rival_start": "mazraa",
+        "riders": [
+          {"id": "c1", "from": "cola", "to": "hamra"},
+          {"id": "c2", "from": "sassine", "to": "dora"}
+        ]
+      }
+    }
   },
   "locations": [
     {"id": "hamra", "name": "Hamra", "lat": 33.8963, "lon": 35.4823},
