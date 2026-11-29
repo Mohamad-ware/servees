@@ -139,3 +139,25 @@ def test_empty_instance(tmp_path):
     raw["search"]["instances"]["tiny"] = []
     with pytest.raises(ConfigError, match="at least one rider"):
         load_config(write_raw(raw, tmp_path))
+
+
+
+# ---------------------------------------------------------------- game settings
+def test_game_settings_load():
+    g = load_config(CONFIG_DIR / "morning.json").game
+    assert (g.shift_minutes, g.riders_per_game, g.depth) == (45, 6, 4)
+    assert g.scenes["comparison"].rival_start == "mazraa"
+
+
+def test_game_wait_must_take_time(tmp_path):
+    raw = read_raw()
+    raw["game"]["wait_minutes"] = 0
+    with pytest.raises(ConfigError, match="must be > 0"):
+        load_config(write_raw(raw, tmp_path))
+
+
+def test_game_unknown_rival_start(tmp_path):
+    raw = read_raw()
+    raw["game"]["rival_start"] = "jounieh"
+    with pytest.raises(ConfigError, match="rival starts at unknown"):
+        load_config(write_raw(raw, tmp_path))
