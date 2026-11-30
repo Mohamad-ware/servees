@@ -8,6 +8,9 @@ Examples:
     python demo.py --instance demo --rider r2=badaro:hamra --road hamra-verdun=10
     python demo.py --game comparison --driver expectimax --rival optimal
     python demo.py --game random --seed 3 --depth 2 --rival random
+        python demo.py --mdp --fuel-scale 2
+    python demo.py --mdp --load hamra,dora --jam-scale 1.5
+    python demo.py --mdp --compare demo --runs 200
 """
 from __future__ import annotations
 
@@ -49,6 +52,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--depth", type=int, help="game search depth (default: from the config)")
     p.add_argument("--rival-start", help="move the rival's car to this stop")
     p.add_argument("--first", choices=["us", "rival"], help="who moves first on equal clocks")
+        # Lens 3: the MDP
+    p.add_argument("--mdp", action="store_true", help="solve the shift MDP and draw its policy")
+    p.add_argument("--method", default="value", choices=["value", "policy"],
+                   help="value iteration or policy iteration")
+    p.add_argument("--fuel-scale", type=float, default=1.0, help="multiply the fuel price")
+    p.add_argument("--jam-scale", type=float, default=1.0, help="multiply every jam probability")
+    p.add_argument("--load", default="", help="destinations on board for the drawn policy, "
+                                              "e.g. hamra,dora (default: empty car)")
+    p.add_argument("--compare", metavar="INSTANCE",
+                   help="also run the Lens 1 plan of this instance against the MDP policy")
+    p.add_argument("--runs", type=int, default=200, help="random runs for --compare")
     # Live changes (the instructor's 'move an item' and 'change a cost')
     p.add_argument("--rider", action="append", default=[], metavar="ID=FROM:TO",
                    help="move rider ID (or add it if new), e.g. r2=sassine:dora; repeatable")
@@ -118,6 +132,31 @@ def run_game(args: argparse.Namespace, config, city) -> tuple[list[str], list[st
           f"utility {r['cost']:+,.0f} LBP; our search visited {r['expanded']:,} nodes")
     return routes[0], routes[1]
 
+def run_mdp(args: argparse.Namespace, config, city):
+    """Solve the shift MDP, print the policy for one load, optionally compare with Lens 1."""
+    model, sol = services.solve_mdp(config, city, args.fuel_scale, args.jam_scale, args.method)
+    load = tuple(x for x in args.load.split(",") if x)
+    print(f"Shift MDP: {model.arrays.n_states:,} states, {args.method} iteration: "
+          f"{sol.iterations} {'sweeps' if args.method == 'value' else 'rounds'} "
+          f"(fuel x{args.fuel_scale:g}, jams x{args.jam_scale:g})")
+    print(f"  value of an empty car at {config.car.start}: "
+          f"{sol.values[model.state(config.car.start)]:,.0f} LBP")
+    moves = services.policy_moves(model, sol, load)
+    who = "empty car" if not load else "car carrying riders to " + ", ".join(load)
+    print(f"  policy, {who}:")
+    for stop, target in moves.items():
+        print(f"    at {stop:12s} -> {'WAIT' if target == stop else 'drive to ' + target}")
+    if args.compare:
+        r = services.compare_plan_and_policy(config, city, args.compare, args.runs, args.jam_scale)
+        plan_avg = sum(r["open_loop"]) / args.runs
+        pol_avg = sum(r["policy"]) / args.runs
+        print(f"Lens 1 plan for '{args.compare}' promises {r['planned_minutes']:g} min without jams;")
+        print(f"  with random jams ({args.runs} runs): plan {plan_avg:.1f} min, "
+              f"MDP policy {pol_avg:.1f} min")
+    title = f"MDP policy, {who} ({config.name}, fuel x{args.fuel_scale:g}, jams x{args.jam_scale:g})"
+    return viz.draw_policy(config, city, moves, title)
+
+
 
 def main(argv: list[str] | None = None) -> None:
     """Load the world, apply live changes, run what the flags ask, draw the map."""
@@ -132,6 +171,18 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Loaded '{config.name}': {len(city.ids)} stops, {len(config.roads)} roads")
 
     route, rival_route, label = None, None, "shortest route"
+    if args.mdp:
+        try:
+            fig = run_mdp(args, config, city)
+        except (KeyError, ValueError) as e:      # e.g. --load with an unknown stop or too many riders
+            sys.exit(f"Live change refused: --load {args.load!r} is not a valid load ({e})")
+        if args.save:
+            fig.savefig(args.save, dpi=150, bbox_inches="tight")
+            print(f"Saved {args.save}")
+        if not args.no_show:
+            plt.show()
+        return    
+
     if args.game:
         try:
             route, rival_route = run_game(args, config, city)
