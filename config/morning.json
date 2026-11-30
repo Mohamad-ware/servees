@@ -45,6 +45,11 @@
       }
     }
   },
+    "mdp": {
+    "gamma_per_minute": 0.99,
+    "wait_minutes": 5,
+    "tolerance": 1e-6
+  },
   "locations": [
     {"id": "hamra", "name": "Hamra", "lat": 33.8963, "lon": 35.4823},
     {"id": "ras_beirut", "name": "Ras Beirut (AUB)", "lat": 33.9008, "lon": 35.481},

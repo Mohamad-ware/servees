@@ -18,11 +18,19 @@ class ConfigError(ValueError):
     """Raised when a config file is missing data or breaks a rule."""
 
 
-# ---------------------------------------------------------------------------
+
 # Data classes: one per part of the JSON file.
 # frozen=True means the values cannot be changed after loading, so no lens
 # can accidentally modify the world that the other lenses also use.
-# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class MDPSettings:
+    """Lens 3: the shift as a Markov decision process."""
+    gamma_per_minute: float   # value of a fare one minute later; 0.99 -> an hour later counts 0.55
+    wait_minutes: float       # how long the "wait" action lasts
+    tolerance: float          # value iteration stops when no value changes by more than this
+
+
+
 @dataclass(frozen=True)
 class Location:
     """A servees stop on the map."""
@@ -115,6 +123,7 @@ class Config:
     demand: tuple[Demand, ...]
     search_instances: dict[str, tuple[Rider, ...]]   # instance name -> its riders
     game: GameSettings
+    mdp: MDPSettings
 
     def location_ids(self) -> list[str]:
         """Return the stop ids in file order."""
@@ -148,6 +157,7 @@ def load_config(path: str | Path) -> Config:
                 for name, riders in raw["search"]["instances"].items()
             },
             game=_load_game(raw["game"]),
+            mdp=MDPSettings(**raw["mdp"]),
         )
     except KeyError as e:          # a required key is missing
         raise ConfigError(f"{path.name}: missing key {e}") from e
@@ -269,6 +279,12 @@ def validate(config: Config) -> None:
         for r in scene.riders:
             if r.pickup not in known or r.dropoff not in known or r.pickup == r.dropoff:
                 raise ConfigError(f"game scene '{name}': rider {r.id} needs two different known stops")
+    # 8. MDP: a discount strictly between 0 and 1 (so value iteration converges), positive times.
+    m = config.mdp
+    if not 0 < m.gamma_per_minute < 1:
+        raise ConfigError("mdp: gamma_per_minute must be between 0 and 1 (excluded)")
+    if m.wait_minutes <= 0 or m.tolerance <= 0:
+        raise ConfigError("mdp: wait_minutes and tolerance must be > 0")
 
 
 def _is_connected(ids: list[str], roads: tuple[Road, ...]) -> bool:

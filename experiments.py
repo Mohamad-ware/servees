@@ -3,6 +3,7 @@
     python experiments.py --all       every lens done so far
     python experiments.py --search    Lens 1 only
     python experiments.py --game      Lens 2 only (--games N to change the games per cell)
+    python experiments.py --mdp       Lens 3 only (--runs N for the plan-vs-policy comparison)
 
 Each lens writes results/<lens>.csv (one row per run, the columns from the plan),
 a text summary, and its figures. Nothing in the report is typed by hand.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import numpy as np
 import subprocess
 import time
 from pathlib import Path
@@ -23,6 +25,7 @@ import viz
 from game.alphabeta import alphabeta
 from game.expectimax import expectimax
 from game.minimax import minimax
+from mdp.policy_iteration import policy_iteration
 from search.checks import report
 from search.exhaustive import exhaustive_optimum
 from search.heuristics import HEURISTICS
@@ -193,6 +196,100 @@ def run_game(games: int = 100, config_path: str = "config/morning.json") -> list
     fig.savefig(FIGURES / "game_2x2.png", dpi=150, bbox_inches="tight")
     return lines
 
+FUEL_SCALES = [1.0, 2.0, 3.0, 5.0, 7.5, 10.0]     # fuel is under 10% of a fare: sweep widely
+JAM_SCALES = [0.0, 0.5, 1.0, 1.25, 1.5]           # x every road's p_jam (capped at 1)
+
+
+def _sweep(config, city, parameter: str, scales: list[float]) -> list[dict]:
+    """Solve the shift MDP at each scale; warm-start each solve from the previous values."""
+    rows, values = [], None
+    for scale in scales:
+        kwargs = {"fuel_scale": scale} if parameter == "fuel" else {"jam_scale": scale}
+        model, sol = services.solve_mdp(config, city, start=values, **kwargs)
+        values = sol.values
+        moves = services.policy_moves(model, sol)
+        rows.append({"parameter": parameter, "scale": scale,
+                     "value_start": float(sol.values[model.state(config.car.start)]),
+                     "waiting_stops": sum(1 for s, t in moves.items() if s == t),
+                     "sweeps": sol.iterations})
+    return rows
+
+
+def run_mdp(runs: int = 200, config_path: str = "config/morning.json") -> list[str]:
+    """Lens 3: convergence, VI = PI, the policy map, two sweeps, plan vs policy."""
+    config, city = services.load_world(config_path)
+    commit, tol = git_commit(), config.mdp.tolerance
+    lines = [f"Lens 3: MDP results (commit {commit}, {config.name}). "
+             f"Regenerate: python experiments.py --mdp", ""]
+
+    # 1. Solve once with each method; convergence and agreement.
+    model, vi = services.solve_mdp(config, city, method="value")
+    pi = policy_iteration(model.arrays, tol)
+    start = model.state(config.car.start)
+    gap = float(np.abs(vi.values - pi.values).max())
+    same_policy = bool(np.array_equal(vi.policy, pi.policy))
+    lines += [f"Shift MDP: {model.arrays.n_states:,} states x {model.n_actions} actions",
+              f"  value iteration:  {vi.iterations} sweeps, last change {vi.history[-1]:.2e}",
+              f"  policy iteration: {pi.iterations} rounds; states changing action per round: "
+              f"{[int(x) for x in pi.history]}",
+              f"  largest value difference {gap:.2e} LBP; same policy in every state: {same_policy}",
+              f"  value of an empty car at {config.car.start}: {vi.values[start]:,.0f} LBP", ""]
+    viz.plot_convergence(vi.history, tol).savefig(FIGURES / "mdp_convergence.png", dpi=150,
+                                                  bbox_inches="tight")
+    viz.draw_policy(config, city, services.policy_moves(model, vi),
+                    f"MDP policy for an empty car ({config.name})").savefig(
+        FIGURES / "mdp_policy.png", dpi=150, bbox_inches="tight")
+
+    # 2. Sweeps: fuel price and jam probability (the world's noise).
+    fuel, jam = _sweep(config, city, "fuel", FUEL_SCALES), _sweep(config, city, "jam", JAM_SCALES)
+    with (RESULTS / "mdp_sweeps.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(fuel[0]))
+        writer.writeheader()
+        writer.writerows(fuel + jam)
+    for name, rows in (("fuel price", fuel), ("jam probability", jam)):
+        lines.append(f"Sweep of the {name}:   scale   value of empty car at start   stops that wait")
+        lines += [f"  {r['scale']:>28g} {r['value_start']:>22,.0f} LBP {r['waiting_stops']:>11d}"
+                  for r in rows]
+        lines.append("")
+    viz.plot_sweep(fuel, "fuel", "fuel price (x today's 112,100 LBP per litre)",
+                   "Dearer fuel: the empty car drives less and waits more").savefig(
+        FIGURES / "mdp_sweep_fuel.png", dpi=150, bbox_inches="tight")
+    viz.plot_sweep(jam, "jam", "jam probability (x the config's p_jam on every road)",
+                   "More jams: every state is worth less, and the car waits more").savefig(
+        FIGURES / "mdp_sweep_jam.png", dpi=150, bbox_inches="tight")
+
+    # 3. The Lens 1 plan (open loop) against the MDP policy, on the same random jams.
+    rows = []
+    lines.append(f"Lens 1 plan vs MDP policy, {runs} runs with the same random jams (minutes):")
+    for instance in ("demo", "large"):
+        r = services.compare_plan_and_policy(config, city, instance, runs)
+        for seed, (plan_min, pol_min) in enumerate(zip(r["open_loop"], r["policy"])):
+            rows.append({"lens": "mdp", "instance": instance, "algo": "lens1-plan", "heuristic": "-",
+                         "expanded": 0, "cost": plan_min, "seed": seed, "commit": commit})
+            rows.append({"lens": "mdp", "instance": instance, "algo": "mdp-policy", "heuristic": "-",
+                         "expanded": 0, "cost": pol_min, "seed": seed, "commit": commit})
+        plan, pol = mean_ci(r["open_loop"]), mean_ci(r["policy"])
+        diff = mean_ci([a - b for a, b in zip(r["open_loop"], r["policy"])])
+        lines.append(f"  {instance:5s} promised {r['planned_minutes']:g}; plan {plan[0]:.1f} +- {plan[1]:.1f}; "
+                     f"policy {pol[0]:.1f} +- {pol[1]:.1f}; plan - policy {diff[0]:+.2f} +- {diff[1]:.2f}")
+    write_csv(RESULTS / "mdp_plan_vs_policy.csv", rows)
+
+    lines += ["", "Done-when checks for Phase 3:"]
+    checks = [
+        (f"state count {model.arrays.n_states:,} <= about 100,000 (brief, rule 5)",
+         model.arrays.n_states <= 100_000),
+        (f"value iteration stops when the largest change is below {tol:g}", vi.history[-1] < tol),
+        ("value iteration and policy iteration agree (values within 1 LBP, same policy)",
+         gap < 1.0 and same_policy),
+        ("policy drawn as arrows on the map: figures/mdp_policy.png", True),
+        (f"each sweep covers at least 5 values ({len(FUEL_SCALES)} fuel, {len(JAM_SCALES)} jam) "
+         f"with its own figure", min(len(FUEL_SCALES), len(JAM_SCALES)) >= 5),
+        (f"Lens 1 plan vs MDP policy over {runs} seeded runs per instance (need >= 100)", runs >= 100),
+    ]
+    lines += [f"  [{'PASS' if ok else 'FAIL'}] {text}" for text, ok in checks]
+    (RESULTS / "mdp_summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return lines
+
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -201,8 +298,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--search", action="store_true", help="Lens 1: search")
     p.add_argument("--game", action="store_true", help="Lens 2: the game")
     p.add_argument("--games", type=int, default=100, help="games per cell of the 2 x 2 table")
+    p.add_argument("--mdp", action="store_true", help="Lens 3: the MDP")
+    p.add_argument("--runs", type=int, default=200, help="runs of the plan-vs-policy comparison")
     args = p.parse_args(argv)
-    if not (args.all or args.search or args.game):
+    if not (args.all or args.search or args.game or args.mdp):
         p.error("choose --all or a lens, e.g. --search")
     RESULTS.mkdir(exist_ok=True)
     FIGURES.mkdir(exist_ok=True)
@@ -211,6 +310,8 @@ def main(argv: list[str] | None = None) -> None:
         print("\n".join(run_search()) + "\n")
     if args.all or args.game:
         print("\n".join(run_game(args.games)) + "\n")
+    if args.all or args.mdp:
+        print("\n".join(run_mdp(args.runs)) + "\n")
     print(f"Done in {time.perf_counter() - start:.1f} s. Results in results/, figures in figures/")
     
 if __name__ == "__main__":

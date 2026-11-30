@@ -145,3 +145,70 @@ def plot_game_2x2(cells: dict[tuple[str, str], tuple[float, float]], games: int)
                  fontsize=11, loc="left")
     fig.tight_layout()
     return fig
+
+
+
+# ---------------------------------------------------------------- Lens 3: the MDP
+def draw_policy(config: Config, city: City, actions: dict[str, str], title: str) -> Figure:
+    """The map with one arrow per stop: where the MDP policy drives from there.
+
+    `actions` maps each stop to the stop it drives to, or to itself when the policy waits
+    (drawn as a ring around the stop)."""
+    fig = draw_map(config, city)
+    ax = fig.axes[0]
+    for stop, target in actions.items():
+        x, y = city.coords[stop]
+        if target == stop:                                   # wait here
+            ax.scatter([x], [y], s=520, facecolors="none", edgecolors="#f47230", linewidths=2.5,
+                       zorder=6)
+            continue
+        tx, ty = city.coords[target]
+        ax.annotate("", xy=(x + 0.7 * (tx - x), y + 0.7 * (ty - y)), xytext=(x, y), zorder=6,
+                    arrowprops={"arrowstyle": "-|>", "color": "#257de0", "lw": 2.5,
+                                "mutation_scale": 18})
+    handles = [plt.Line2D([], [], color="#257de0", lw=2.5, marker=">", label="drive towards"),
+               plt.Line2D([], [], color="#f47230", lw=0, marker="o", markersize=12,
+                          markerfacecolor="none", markeredgewidth=2.5, label="wait here")]
+    ax.legend(handles=handles, loc="upper right")
+    ax.set_title(title)
+    return fig
+
+
+def plot_convergence(history: list[float], tolerance: float) -> Figure:
+    """Largest value change per sweep of value iteration, on a log scale, down to the tolerance."""
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    ax.plot(range(1, len(history) + 1), history, color="#257de0", linewidth=2)
+    ax.axhline(tolerance, color="#9c9c9c", linewidth=1, linestyle="--")
+    ax.text(len(history) * 0.75, tolerance * 3, f"stop below {tolerance:g}", ha="right",
+            fontsize=9, color="#666666")
+    ax.set_yscale("log")
+    ax.set_xlabel("sweep of value iteration")
+    ax.set_ylabel("largest change of any value (LBP, log scale)")
+    ax.grid(color="#e6e6e6", linewidth=0.8)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.set_title(f"Value iteration converges geometrically: {len(history)} sweeps to "
+                 f"reach {tolerance:g}", fontsize=11, loc="left")
+    fig.tight_layout()
+    return fig
+
+
+
+def plot_sweep(rows: list[dict], parameter: str, label: str, finding: str) -> Figure:
+    """One sweep, two panels sharing the x axis: the value of the start state, and how many
+    stops an empty car waits at. Two measures with different units -> two panels, not two axes."""
+    xs = [r["scale"] for r in rows]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.2))
+    left.plot(xs, [r["value_start"] / 1000 for r in rows], marker="o", color="#257de0", linewidth=2)
+    left.set_ylabel("value of an empty car at the start (thousand LBP)")
+    right.plot(xs, [r["waiting_stops"] for r in rows], marker="o", color="#257de0", linewidth=2)
+    right.set_ylabel("stops where an empty car waits (of 12)")
+    right.set_ylim(0, 12.5)
+    for ax in (left, right):
+        ax.set_xlabel(label)
+        ax.grid(color="#e6e6e6", linewidth=0.8)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    fig.suptitle(finding, x=0.01, ha="left", fontsize=12, fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    return fig

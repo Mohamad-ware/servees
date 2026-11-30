@@ -11,6 +11,10 @@ from pathlib import Path
 
 from game.agents import DRIVERS, Counter, make_rival, play_game
 from game.game import RIVAL, US, ServeesGame, random_riders
+from mdp.mdp import ShiftMDP
+from mdp.policy_iteration import policy_iteration
+from mdp.task import DeliveryTaskMDP, lens1_plan
+from mdp.value_iteration import Solution, value_iteration
 from search.heuristics import HEURISTICS
 from search.problem import make_problem
 from search.search import astar, bfs, dfs, greedy, ucs
@@ -141,3 +145,45 @@ def play_games(config: Config, city: City, driver: str, rival: str, depth: int,
                seeds: range) -> list[dict]:
     """The same seeds (same riders, same first mover) for every driver/rival pair."""
     return [play_one(game_for(config, city, seed=s), driver, rival, depth, s) for s in seeds]
+
+
+
+# ------------------------------------------------------------------ Lens 3: the MDP
+def solve_mdp(config: Config, city: City, fuel_scale: float = 1.0, jam_scale: float = 1.0,
+              method: str = "value", start=None) -> tuple[ShiftMDP, Solution]:
+    """Build the shift MDP (fuel price and jam probabilities scaled) and solve it."""
+    model = ShiftMDP(config, city, fuel_scale, jam_scale)
+    if method == "value":
+        return model, value_iteration(model.arrays, config.mdp.tolerance, start=start)
+    if method == "policy":
+        return model, policy_iteration(model.arrays, config.mdp.tolerance)
+    raise ValueError(f"unknown method '{method}', use 'value' or 'policy'")
+
+
+def compare_plan_and_policy(config: Config, city: City, instance: str, runs: int,
+                            jam_scale: float = 1.0) -> dict:
+    """The Lens 1 plan (open loop) and the MDP policy, on the same random jams (same seeds)."""
+    problem = make_problem(config, city, instance)
+    task = DeliveryTaskMDP(problem, jam_scale)
+    solution = value_iteration(task.arrays, config.mdp.tolerance)
+    plan, planned = lens1_plan(problem)
+    open_loop = [task.run_plan(plan, seed) for seed in range(runs)]
+    closed_loop = [task.run_policy(solution.policy, seed) for seed in range(runs)]
+    start = task.index[problem.initial_state()]
+    return {"instance": instance, "planned_minutes": planned,
+            "expected_policy_minutes": -solution.values[start],
+            "open_loop": open_loop, "policy": closed_loop}
+
+
+def policy_moves(model: ShiftMDP, solution: Solution, load: tuple[str, ...] = ()) -> dict[str, str]:
+    """For a car carrying `load`: the stop the policy drives to from each stop (itself = wait).
+
+    Stops in `load` are left out: a rider going there would already have got off."""
+    moves = {}
+    for stop in model.stops:
+        if stop in load:
+            continue
+        s = model.state(stop, load)
+        action = model.action_name(s, int(solution.policy[s]))
+        moves[stop] = stop if action == "wait" else action.split()[1]
+    return moves
