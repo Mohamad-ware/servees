@@ -1,0 +1,34 @@
+Lens 3: MDP results (commit c89caf6, morning). Regenerate: python experiments.py --mdp
+
+Shift MDP: 21,840 states x 6 actions
+  value iteration:  337 sweeps, last change 9.45e-07
+  policy iteration: 8 rounds; states changing action per round: [17459, 9147, 5561, 2072, 508, 56, 3, 0]
+  largest value difference 1.22e-05 LBP; same policy in every state: True
+  value of an empty car at hamra: 697,065 LBP
+
+Sweep of the fuel price:   scale   value of empty car at start   stops that wait
+                             1                697,065 LBP           4
+                             2                597,999 LBP           5
+                             3                514,854 LBP           7
+                             5                371,450 LBP          11
+                           7.5                257,898 LBP          12
+                            10                167,959 LBP          12
+
+Sweep of the jam probability:   scale   value of empty car at start   stops that wait
+                             0                925,477 LBP           2
+                           0.5                790,636 LBP           3
+                             1                697,065 LBP           4
+                          1.25                665,595 LBP           5
+                           1.5                650,388 LBP           5
+
+Lens 1 plan vs MDP policy, 200 runs with the same random jams (minutes):
+  demo  promised 49; plan 109.1 +- 1.9; policy 107.8 +- 1.9; plan - policy +1.26 +- 0.49
+  large promised 55; plan 122.3 +- 2.2; policy 120.6 +- 2.2; plan - policy +1.68 +- 0.64
+
+Done-when checks for Phase 3:
+  [PASS] state count 21,840 <= about 100,000 (brief, rule 5)
+  [PASS] value iteration stops when the largest change is below 1e-06
+  [PASS] value iteration and policy iteration agree (values within 1 LBP, same policy)
+  [PASS] policy drawn as arrows on the map: figures/mdp_policy.png
+  [PASS] each sweep covers at least 5 values (6 fuel, 5 jam) with its own figure
+  [PASS] Lens 1 plan vs MDP policy over 200 seeded runs per instance (need >= 100)

@@ -179,8 +179,8 @@ def plot_convergence(history: list[float], tolerance: float) -> Figure:
     fig, ax = plt.subplots(figsize=(7.5, 4))
     ax.plot(range(1, len(history) + 1), history, color="#257de0", linewidth=2)
     ax.axhline(tolerance, color="#9c9c9c", linewidth=1, linestyle="--")
-    ax.text(len(history), tolerance * 1.6, f"stop below {tolerance:g}", ha="right", fontsize=9,
-            color="#666666")
+    ax.text(len(history) * 0.75, tolerance * 3, f"stop below {tolerance:g}", ha="right",
+            fontsize=9, color="#666666")
     ax.set_yscale("log")
     ax.set_xlabel("sweep of value iteration")
     ax.set_ylabel("largest change of any value (LBP, log scale)")
@@ -190,4 +190,25 @@ def plot_convergence(history: list[float], tolerance: float) -> Figure:
     ax.set_title(f"Value iteration converges geometrically: {len(history)} sweeps to "
                  f"reach {tolerance:g}", fontsize=11, loc="left")
     fig.tight_layout()
+    return fig
+
+
+
+def plot_sweep(rows: list[dict], parameter: str, label: str, finding: str) -> Figure:
+    """One sweep, two panels sharing the x axis: the value of the start state, and how many
+    stops an empty car waits at. Two measures with different units -> two panels, not two axes."""
+    xs = [r["scale"] for r in rows]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.2))
+    left.plot(xs, [r["value_start"] / 1000 for r in rows], marker="o", color="#257de0", linewidth=2)
+    left.set_ylabel("value of an empty car at the start (thousand LBP)")
+    right.plot(xs, [r["waiting_stops"] for r in rows], marker="o", color="#257de0", linewidth=2)
+    right.set_ylabel("stops where an empty car waits (of 12)")
+    right.set_ylim(0, 12.5)
+    for ax in (left, right):
+        ax.set_xlabel(label)
+        ax.grid(color="#e6e6e6", linewidth=0.8)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    fig.suptitle(finding, x=0.01, ha="left", fontsize=12, fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
     return fig
