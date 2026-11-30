@@ -161,3 +161,17 @@ def test_game_unknown_rival_start(tmp_path):
     raw["game"]["rival_start"] = "jounieh"
     with pytest.raises(ConfigError, match="rival starts at unknown"):
         load_config(write_raw(raw, tmp_path))
+
+
+
+# ---------------------------------------------------------------- MDP settings
+def test_mdp_settings_load():
+    m = load_config(CONFIG_DIR / "morning.json").mdp
+    assert (m.gamma_per_minute, m.wait_minutes, m.tolerance) == (0.99, 5, 1e-6)
+
+
+def test_mdp_gamma_must_be_below_one(tmp_path):
+    raw = read_raw()
+    raw["mdp"]["gamma_per_minute"] = 1.0
+    with pytest.raises(ConfigError, match="gamma_per_minute"):
+        load_config(write_raw(raw, tmp_path))
