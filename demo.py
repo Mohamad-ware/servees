@@ -11,6 +11,9 @@ Examples:
         python demo.py --mdp --fuel-scale 2
     python demo.py --mdp --load hamra,dora --jam-scale 1.5
     python demo.py --mdp --compare demo --runs 200
+    python demo.py --rl
+    python demo.py --compare-lenses
+    python demo.py --ui
 """
 from __future__ import annotations
 
@@ -63,6 +66,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--compare", metavar="INSTANCE",
                    help="also run the Lens 1 plan of this instance against the MDP policy")
     p.add_argument("--runs", type=int, default=200, help="random runs for --compare")
+    # Lens 4 and the comparison scene. The demo uses a short learner; the ten-seed
+    # curves are produced by experiments.py --rl, which is what the report cites.
+    p.add_argument("--rl", action="store_true", help="train a short Q-learning and model-based run")
+    p.add_argument("--episodes", type=int, default=25, help="Q-learning episodes for --rl")
+    p.add_argument("--seeds", type=int, default=1, help="seeds for --rl (the report uses 10, via experiments.py)")
+    p.add_argument("--compare-lenses", action="store_true",
+                   help="run the comparison scene through all four drivers")
+    p.add_argument("--ui", action="store_true", help="open the matplotlib window")
     # Live changes (the instructor's 'move an item' and 'change a cost')
     p.add_argument("--rider", action="append", default=[], metavar="ID=FROM:TO",
                    help="move rider ID (or add it if new), e.g. r2=sassine:dora; repeatable")
@@ -171,6 +182,39 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Loaded '{config.name}': {len(city.ids)} stops, {len(config.roads)} roads")
 
     route, rival_route, label = None, None, "shortest route"
+    if args.ui:
+        import ui
+        ui.launch(config, city)
+        return
+
+    if args.rl or args.compare_lenses:
+        rl = services.train_agent(
+            config, city, episodes=args.episodes, mb_episodes=max(10, args.episodes // 2),
+            seeds=args.seeds, q_checkpoints=[args.episodes], mb_checkpoints=[max(10, args.episodes // 2)],
+            sweep=False, exact=False, rollouts=2, rollout_minutes=150, progress=print,
+        )
+        print(f"Optimal return {rl['optimal_return']:,.0f} LBP ({rl['optimal_action']})")
+        print(f"Q-learning: {rl['mean_q']:,.0f} LBP, gap {rl['gap_q']:,.0f}, action {rl['q_action']}")
+        print(f"Model-based: {rl['mean_mb']:,.0f} LBP, gap {rl['gap_mb']:,.0f}, action {rl['mb_action']}")
+        print("Full 10-seed figure: python experiments.py --rl")
+        if args.compare_lenses:
+            scene = services.compare_lenses(config, city, rl=rl, jam_runs=20)
+            for row in scene["rows"]:
+                print(f"\n{row['driver']}")
+                print(f"  {row['decides']}")
+                print(f"  misses: {row['misses']}")
+            fig = viz.draw_comparison(config, city, scene["search_route"], scene["rival_route"],
+                                      scene["mdp_target"], scene["rl_target"])
+        else:
+            fig = viz.plot_learning(rl["q_checkpoints"], rl["q_curves"], rl["mb_checkpoints"],
+                                    rl["mb_curves"], rl["optimal_return"], rl["seeds"])
+        if args.save:
+            fig.savefig(args.save, dpi=150, bbox_inches="tight")
+            print(f"Saved {args.save}")
+        if not args.no_show:
+            plt.show()
+        return
+
     if args.mdp:
         try:
             fig = run_mdp(args, config, city)

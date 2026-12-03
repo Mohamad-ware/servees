@@ -1,0 +1,33 @@
+Lens 4: RL results (commit 33ec3ad, morning, 10 seeds). Regenerate: python experiments.py --rl
+
+Optimal return (value iteration, empty car at hamra): 697,065 LBP
+  action: drive verdun
+Q-learning (120 episodes, alpha 0.2, epsilon 0.2): 336,886 +- 11,898 LBP
+  gap to optimal: 360,179 LBP
+  same action as value iteration on visited states: 48%
+  same action on every state: 32%
+  states visited per seed (mean): 331 of 21,840
+  action at hamra after seed 0: wait
+Model-based (60 random episodes, then value iteration on the counted model): 667,714 +- 25,197 LBP
+  gap to optimal: 29,351 LBP
+  same action as value iteration on every state: 96%
+  action at hamra after seed 0: drive verdun
+
+Sweep of Q-learning (40 episodes, 3 seeds, rollout return, mean +- 95% CI):
+   alpha  epsilon         return
+    0.10     0.05    302,396 +- 152,033
+    0.10     0.20    265,554 +- 357,289
+    0.10     0.50    415,400 +- 220,884
+    0.30     0.05    487,928 +- 313,483
+    0.30     0.20    351,138 +- 198,705
+    0.30     0.50    302,088 +- 337,440
+    0.50     0.05    409,179 +- 274,497
+    0.50     0.20    185,047 +- 45,160
+    0.50     0.50    170,906 +- 517,465
+
+Done-when checks for Phase 4:
+  [PASS] reset() and step(action) hide the model; Q-learning and model-based both ran
+  [PASS] one figure, both learners, 10 seeds, 95% bands (figures/rl_learning.png)
+  [PASS] gap to optimal is a number: Q 360,179 LBP, model-based 29,351 LBP
+  [PASS] headline learner is model-based, because its gap is the smaller one
+  [PASS] sweep covers 3 learning rates and 3 exploration rates

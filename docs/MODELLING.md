@@ -33,3 +33,42 @@ cost 0, because the time a rider takes to board is the same in every plan.
 
 **Assumptions.** Riders are known in advance and wait until picked up; the car
 does not have to return anywhere; the seat limit comes from the config.
+
+## Lens 4: Reinforcement learning
+
+The environment is the Phase 3 shift MDP. The learner does not receive its
+probabilities. It receives `reset()` and `step(action)`, plus what a driver
+would notice: the stop, who is on board, the minutes the trip took, the reward,
+and whether someone hailed.
+
+**Q-learning.** One number per state and legal action. The update uses the same
+per-minute discount as value iteration (`gamma` to the power of the minutes just
+spent). Epsilon-greedy, ties broken toward the lowest action index, as in value
+iteration, so the two policies can be compared cell by cell.
+
+**Model-based.** Count jams on each road, fit lambda at each stop to the hails
+seen while a seat was free, and count destinations. Roads never driven keep
+`p_jam = 1/2`. Then value iteration (the Phase 3 function) solves that counted
+model. Durations and fares are the map; the probabilities are not copied from
+the file.
+
+**What we score.** The return of each greedy policy from an empty car at Hamra,
+against the value-iteration return. Agreement is the fraction of states where
+both policies pick the same action. Q-learning is also scored only on the states
+it actually visited, because an unvisited state still has the untrained action.
+
+**Episode cutoff.** The shift length ends an episode. It is not a terminal state:
+the MDP is infinite-horizon, so the last step still bootstraps.
+
+## Phase 5: the comparison scene
+
+One situation, four drivers. It lives in the config, not in the code:
+
+- search instance `comparison`: c1 Cola to Hamra, c2 Sassine to Dora, car at Hamra
+- game scene `comparison`: the same two riders, rival at Mazraa (the stop next to Cola)
+
+Search returns a fixed clear-road plan. We then time that plan with random jams,
+and we play it against the rival. The game (minimax) only sees the rival. The MDP
+only sees jams and future riders. RL only sees what its episodes covered. The
+sentences in `results/comparison_summary.txt` are those four decisions and the
+four misses, filled from the run.

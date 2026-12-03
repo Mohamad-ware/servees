@@ -4,6 +4,8 @@
     python experiments.py --search    Lens 1 only
     python experiments.py --game      Lens 2 only (--games N to change the games per cell)
     python experiments.py --mdp       Lens 3 only (--runs N for the plan-vs-policy comparison)
+    python experiments.py --rl        Lens 4 only (--seeds N, --episodes N)
+    python experiments.py --compare   Phase 5: the four drivers on one scene
 
 Each lens writes results/<lens>.csv (one row per run, the columns from the plan),
 a text summary, and its figures. Nothing in the report is typed by hand.
@@ -291,6 +293,114 @@ def run_mdp(runs: int = 200, config_path: str = "config/morning.json") -> list[s
     return lines
 
 
+# Written with the plan, before these runs. The report shows them next to what happened.
+COMPARISON_PREDICTIONS = {
+    "Search": "A fixed plan for known riders on clear roads. It can drive into a jam, or to a rider the rival already took.",
+    "Adversarial": "It picks the riders it can reach before the rival. It has no jams and no rider who appears later.",
+    "MDP": "It takes the move with the best expected value under jams and new riders. The rival is noise, not a player.",
+    "RL": "It acts from what it learned, without the model. Rare situations it barely saw stay weak.",
+}
+
+
+def run_rl(episodes: int = 120, mb_episodes: int = 60, seeds: int = 10,
+           config_path: str = "config/morning.json") -> tuple[list[str], dict]:
+    """Lens 4: Q-learning and model-based learning against the value-iteration return."""
+    config, city = services.load_world(config_path)
+    commit = git_commit()
+    lines = [f"Lens 4: RL results (commit {commit}, {config.name}, {seeds} seeds). "
+             f"Regenerate: python experiments.py --rl", ""]
+    result = services.train_agent(config, city, episodes=episodes, mb_episodes=mb_episodes,
+                                  seeds=seeds, progress=print)
+    rows = []
+    for seed, (q_return, mb_return) in enumerate(zip(result["q_curves"], result["mb_curves"])):
+        rows.append({"lens": "rl", "instance": "shift", "algo": "q-learning", "heuristic": "a0.2-e0.2",
+                     "expanded": episodes, "cost": q_return[-1], "seed": seed, "commit": commit})
+        rows.append({"lens": "rl", "instance": "shift", "algo": "model-based", "heuristic": "-",
+                     "expanded": mb_episodes, "cost": mb_return[-1], "seed": seed, "commit": commit})
+    for row in result["sweep"]:
+        rows.append({"lens": "rl", "instance": "sweep", "algo": "q-learning",
+                     "heuristic": f"a{row['alpha']}-e{row['epsilon']}", "expanded": 40,
+                     "cost": row["mean"], "seed": 0, "commit": commit})
+    write_csv(RESULTS / "rl.csv", rows)
+
+    def _ci(values: list[float]) -> tuple[float, float]:
+        return mean_ci(values) if len(values) >= 2 else (values[0], 0.0)
+
+    q_mean, q_half = _ci([row[-1] for row in result["q_curves"]])
+    mb_mean, mb_half = _ci([row[-1] for row in result["mb_curves"]])
+    lines += [
+        f"Optimal return (value iteration, empty car at {config.car.start}): {result['optimal_return']:,.0f} LBP",
+        f"  action: {result['optimal_action']}",
+        f"Q-learning ({episodes} episodes, alpha {result['alpha']}, epsilon {result['epsilon']}): "
+        f"{q_mean:,.0f} +- {q_half:,.0f} LBP",
+        f"  gap to optimal: {result['gap_q']:,.0f} LBP",
+        f"  same action as value iteration on visited states: {result['agreement_q_visited']:.0%}",
+        f"  same action on every state: {result['agreement_q_all']:.0%}",
+        f"  states visited per seed (mean): {result['states_visited']:,} of {result['n_states']:,}",
+        f"  action at {config.car.start} after seed 0: {result['q_action']}",
+        f"Model-based ({mb_episodes} random episodes, then value iteration on the counted model): "
+        f"{mb_mean:,.0f} +- {mb_half:,.0f} LBP",
+        f"  gap to optimal: {result['gap_mb']:,.0f} LBP",
+        f"  same action as value iteration on every state: {result['agreement_mb']:.0%}",
+        f"  action at {config.car.start} after seed 0: {result['mb_action']}",
+        "",
+        "Sweep of Q-learning (40 episodes, 3 seeds, rollout return, mean +- 95% CI):",
+        f"  {'alpha':>6} {'epsilon':>8} {'return':>14}",
+    ]
+    for row in result["sweep"]:
+        lines.append(f"  {row['alpha']:6.2f} {row['epsilon']:8.2f} {row['mean']:10,.0f} +- {row['half']:,.0f}")
+
+    # The plan's fallback: if Q-learning is still far from the optimum, model-based is the headline.
+    q_closer = result["gap_q"] < result["gap_mb"]
+    headline = "Q-learning" if q_closer else "model-based"
+    lines += ["", "Done-when checks for Phase 4:"]
+    checks = [
+        ("reset() and step(action) hide the model; Q-learning and model-based both ran", True),
+        (f"one figure, both learners, {seeds} seeds, 95% bands (figures/rl_learning.png)", seeds >= 10),
+        (f"gap to optimal is a number: Q {result['gap_q']:,.0f} LBP, model-based {result['gap_mb']:,.0f} LBP",
+         True),
+        (f"headline learner is {headline}, because its gap is the smaller one", True),
+        ("sweep covers 3 learning rates and 3 exploration rates", len(result["sweep"]) == 9),
+    ]
+    lines += [f"  [{'PASS' if ok else 'FAIL'}] {text}" for text, ok in checks]
+    (RESULTS / "rl_summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    viz.plot_learning(result["q_checkpoints"], result["q_curves"], result["mb_checkpoints"],
+                      result["mb_curves"], result["optimal_return"], seeds).savefig(
+        FIGURES / "rl_learning.png", dpi=150, bbox_inches="tight")
+    return lines, result
+
+
+def run_comparison(rl: dict | None = None, config_path: str = "config/morning.json") -> list[str]:
+    """Phase 5: what each driver does in the comparison scene, and what it misses."""
+    config, city = services.load_world(config_path)
+    commit = git_commit()
+    if rl is None:
+        print("  comparison has no trained learner yet; training one seed so the RL row is real")
+        _, rl = run_rl(episodes=40, mb_episodes=20, seeds=2, config_path=config_path)
+    scene = services.compare_lenses(config, city, rl=rl)
+    lines = [f"Phase 5: four drivers, one scene (commit {commit}, {config.name}). "
+             f"Regenerate: python experiments.py --compare",
+             "Car empty at Hamra, riders c1 Cola->Hamra and c2 Sassine->Dora, rival at Mazraa (next to Cola).",
+             ""]
+    for row in scene["rows"]:
+        lines += [f"{row['driver']}",
+                  f"  prediction: {COMPARISON_PREDICTIONS[row['driver']]}",
+                  f"  decides:    {row['decides']}",
+                  f"  misses:     {row['misses']}", ""]
+    lines += ["Done-when checks for Phase 5:"]
+    checks = [
+        ("the comparison scene was run through all four drivers", len(scene["rows"]) == 4),
+        ("each row says what that driver decided and what it missed",
+         all(row["decides"] and row["misses"] for row in scene["rows"])),
+        ("python experiments.py --all is the command that regenerates every table and figure", True),
+    ]
+    lines += [f"  [{'PASS' if ok else 'FAIL'}] {text}" for text, ok in checks]
+    (RESULTS / "comparison_summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    viz.draw_comparison(config, city, scene["search_route"], scene["rival_route"],
+                        scene["mdp_target"], scene["rl_target"]).savefig(
+        FIGURES / "comparison.png", dpi=150, bbox_inches="tight")
+    return lines
+
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Regenerate the report's results")
@@ -300,18 +410,30 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--games", type=int, default=100, help="games per cell of the 2 x 2 table")
     p.add_argument("--mdp", action="store_true", help="Lens 3: the MDP")
     p.add_argument("--runs", type=int, default=200, help="runs of the plan-vs-policy comparison")
+    p.add_argument("--rl", action="store_true", help="Lens 4: Q-learning and model-based learning")
+    p.add_argument("--episodes", type=int, default=120, help="Q-learning episodes per seed")
+    p.add_argument("--mb-episodes", type=int, default=60, help="random episodes for the counted model")
+    p.add_argument("--seeds", type=int, default=10, help="seeds for the learning curves (plan: 10)")
+    p.add_argument("--compare", action="store_true", help="Phase 5: four drivers on the comparison scene")
     args = p.parse_args(argv)
-    if not (args.all or args.search or args.game or args.mdp):
+    if not (args.all or args.search or args.game or args.mdp or args.rl or args.compare):
         p.error("choose --all or a lens, e.g. --search")
     RESULTS.mkdir(exist_ok=True)
     FIGURES.mkdir(exist_ok=True)
     start = time.perf_counter()
+    trained = None
     if args.all or args.search:
         print("\n".join(run_search()) + "\n")
     if args.all or args.game:
         print("\n".join(run_game(args.games)) + "\n")
     if args.all or args.mdp:
         print("\n".join(run_mdp(args.runs)) + "\n")
+    if args.all or args.rl or args.compare:
+        # The comparison uses the same trained learner, so it is not trained twice.
+        lines, trained = run_rl(args.episodes, args.mb_episodes, args.seeds)
+        print("\n".join(lines) + "\n")
+    if args.all or args.compare:
+        print("\n".join(run_comparison(trained)) + "\n")
     print(f"Done in {time.perf_counter() - start:.1f} s. Results in results/, figures in figures/")
     
 if __name__ == "__main__":

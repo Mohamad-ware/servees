@@ -7,14 +7,23 @@ import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
+from stats import mean_ci
 from world.city import City
 from world.config import Config
 
 
 def draw_map(config: Config, city: City, route: list[str] | None = None,
-             rival_route: list[str] | None = None, route_label: str = "shortest route") -> Figure:
-    """Draw stops and roads; road colour shows jam probability, routes are drawn on top."""
-    fig, ax = plt.subplots(figsize=(12, 7))
+             rival_route: list[str] | None = None, route_label: str = "shortest route",
+             ax: Axes | None = None) -> Figure:
+    """Draw stops and roads; road colour shows jam probability, routes are drawn on top.
+
+    Pass `ax` to draw into an existing window (the UI). Otherwise a new figure is made.
+    """
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(12, 7))
+    else:
+        fig = ax.figure
+        ax.clear()
     cmap = plt.get_cmap("RdYlGn_r")            # green = rarely jammed, red = often jammed
 
     # 1. Roads: one line each, coloured by p_jam, labelled with normal minutes.
@@ -149,13 +158,14 @@ def plot_game_2x2(cells: dict[tuple[str, str], tuple[float, float]], games: int)
 
 
 # ---------------------------------------------------------------- Lens 3: the MDP
-def draw_policy(config: Config, city: City, actions: dict[str, str], title: str) -> Figure:
+def draw_policy(config: Config, city: City, actions: dict[str, str], title: str,
+                ax: Axes | None = None) -> Figure:
     """The map with one arrow per stop: where the MDP policy drives from there.
 
     `actions` maps each stop to the stop it drives to, or to itself when the policy waits
     (drawn as a ring around the stop)."""
-    fig = draw_map(config, city)
-    ax = fig.axes[0]
+    fig = draw_map(config, city, ax=ax)
+    ax = fig.axes[0] if ax is None else ax
     for stop, target in actions.items():
         x, y = city.coords[stop]
         if target == stop:                                   # wait here
@@ -211,4 +221,74 @@ def plot_sweep(rows: list[dict], parameter: str, label: str, finding: str) -> Fi
             ax.spines[side].set_visible(False)
     fig.suptitle(finding, x=0.01, ha="left", fontsize=12, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.93))
+    return fig
+
+
+def _band(curves: list[list[float]], index: int) -> tuple[float, float]:
+    """Mean and 95% half-width across seeds at one checkpoint. One seed has no interval."""
+    column = [row[index] for row in curves]
+    if len(column) < 2:
+        return column[0], 0.0
+    return mean_ci(column)
+
+
+def plot_learning(q_x: list[int], q_curves: list[list[float]], mb_x: list[int],
+                  mb_curves: list[list[float]], optimal: float, seeds: int) -> Figure:
+    """Both learners against the value-iteration return. Bands are 95% across seeds."""
+    fig, ax = plt.subplots(figsize=(8.2, 4.8))
+    series = (
+        (q_x, q_curves, "#f47230", "Q-learning"),
+        (mb_x, mb_curves, "#257de0", "model-based"),
+    )
+    for xs, curves, color, label in series:
+        means, halves = [], []
+        for i in range(len(xs)):
+            mean, half = _band(curves, i)
+            means.append(mean / 1000)
+            halves.append(half / 1000)
+        ax.plot(xs, means, color=color, marker="o", linewidth=2, label=label)
+        low = [m - h for m, h in zip(means, halves)]
+        high = [m + h for m, h in zip(means, halves)]
+        ax.fill_between(xs, low, high, color=color, alpha=0.18)
+    ax.axhline(optimal / 1000, color="#191919", linestyle="--", linewidth=1.2,
+               label="value iteration")
+    ax.set_xlabel("episodes of experience")
+    ax.set_ylabel("return from an empty car at Hamra (thousand LBP)")
+    ax.grid(color="#e6e6e6", linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.legend(frameon=False, loc="lower right")
+    ax.set_title(f"Model-based learning reuses value iteration on a counted model; "
+                 f"Q-learning does not see the model\n({seeds} seeds, band = 95% interval)",
+                 fontsize=11, loc="left")
+    fig.tight_layout()
+    return fig
+
+
+def _arrow(ax: Axes, city: City, origin: str, target: str, color: str, label: str) -> None:
+    """One arrow on the map, from a stop toward another (or a ring, when the action is to wait)."""
+    x, y = city.coords[origin]
+    if target == origin:
+        ax.scatter([x], [y], s=520, facecolors="none", edgecolors=color, linewidths=2.5, zorder=6,
+                   label=label)
+        return
+    tx, ty = city.coords[target]
+    ax.annotate("", xy=(x + 0.72 * (tx - x), y + 0.72 * (ty - y)), xytext=(x, y), zorder=6,
+                arrowprops={"arrowstyle": "-|>", "color": color, "lw": 2.4, "mutation_scale": 16})
+    ax.plot([], [], color=color, lw=2.4, label=label)       # so the arrow shows up in the legend
+
+
+def draw_comparison(config: Config, city: City, search_route: list[str], rival_route: list[str],
+                    mdp_target: str, rl_target: str | None, ax: Axes | None = None) -> Figure:
+    """The comparison scene: the search plan, the rival's path, and the MDP and RL first moves."""
+    fig = draw_map(config, city, search_route, rival_route, "search plan", ax=ax)
+    axes = ax if ax is not None else fig.axes[0]
+    start = config.car.start
+    _arrow(axes, city, start, mdp_target, "#f47230", "MDP from " + start)
+    if rl_target is not None:
+        _arrow(axes, city, start, rl_target, "#1a7f37", "RL (model-based) from " + start)
+    handles, labels = axes.get_legend_handles_labels()
+    axes.legend(handles, labels, loc="upper right", fontsize=8)
+    axes.set_title("Comparison scene: empty car at Hamra, riders at Cola and Sassine, rival near Cola")
     return fig
