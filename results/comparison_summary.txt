@@ -1,0 +1,27 @@
+Phase 5: four drivers, one scene (commit 33ec3ad, morning). Regenerate: python experiments.py --compare
+Car empty at Hamra, riders c1 Cola->Hamra and c2 Sassine->Dora, rival at Mazraa (next to Cola).
+
+Search
+  prediction: A fixed plan for known riders on clear roads. It can drive into a jam, or to a rider the rival already took.
+  decides:    A* on the two known riders, clear roads: 40 min. Plan: drive verdun, drive cola, pickup c1, drive verdun, drive hamra, dropoff c1, drive downtown, drive sassine, pickup c2, drive dora, dropoff c2.
+  misses:     The same plan takes 80.9 min once jams are random (40 runs; it promised 40). Played against the rival at mazraa, this fixed plan delivers nobody and the rival delivers c1 (us 0 LBP, rival 500,000 LBP).
+
+Adversarial
+  prediction: It picks the riders it can reach before the rival. It has no jams and no rider who appears later.
+  decides:    Minimax at depth 4, first move 'drive downtown'. We deliver c2, the rival delivers c1. Utility +0 LBP (us 500,000, rival 500,000).
+  misses:     No jam is drawn and no later rider appears, so the choice cannot answer either of those. It only answers who reaches these two riders first.
+
+MDP
+  prediction: It takes the move with the best expected value under jams and new riders. The rival is noise, not a player.
+  decides:    Value iteration, empty car at hamra: 'drive verdun' (value 697,065 LBP).
+  misses:     The rival at mazraa is not part of the state, and neither is the fact that c1 is waiting at Cola and c2 at Sassine. The action would be the same with no rival.
+
+RL
+  prediction: It acts from what it learned, without the model. Rare situations it barely saw stay weak.
+  decides:    Model-based learning chooses 'drive verdun' at hamra; Q-learning chooses 'wait'. Value iteration chooses 'drive verdun'. Mean return: model-based 667,714 LBP, Q-learning 336,886 LBP, optimal 697,065 LBP.
+  misses:     Gap to the optimal return: model-based 29,351 LBP, Q-learning 360,179 LBP (10 seeds, Q 120 episodes, model-based 60 episodes). Q-learning agrees with value iteration on 48% of the states it visited (331 of 21,840) and on 32% of all states. Model-based agrees on 96% of all states. Rare loads it barely saw stay close to the untrained action.
+
+Done-when checks for Phase 5:
+  [PASS] the comparison scene was run through all four drivers
+  [PASS] each row says what that driver decided and what it missed
+  [PASS] python experiments.py --all is the command that regenerates every table and figure

@@ -30,6 +30,10 @@ Linux / macOS:
 | Run all tests | `python -m pytest` |
 | Draw the map | `python demo.py --config config/morning.json` |
 | Shortest route | `python demo.py --config config/evening.json --from hamra --to dora` |
+| Open the UI | `python ui.py` or `python demo.py --ui` |
+| Short RL demo | `python demo.py --rl --no-show` |
+| Four drivers, one scene | `python demo.py --compare-lenses --no-show` |
+| Regenerate every result | `python experiments.py --all` |
 | All demo flags | `python demo.py --help` |
 
 ## Project structure
@@ -39,9 +43,10 @@ Linux / macOS:
     search/        Phase 1: search lens
     game/          Phase 2: adversarial lens
     mdp/           Phase 3: MDP lens
-    rl/            Phase 4: reinforcement learning
-    services.py    the only entry point used by demo.py and experiments.py
+    rl/            Phase 4: env.py, qlearning.py, model_based.py
+    services.py    the only entry point used by demo.py, ui.py and experiments.py
     viz.py         all matplotlib figures
+    ui.py          the window: map, four drivers, comparison scene
     demo.py        live demo, every parameter is a flag or in a config
     tests/         pytest tests
     results/       experiment results (CSV)
@@ -51,9 +56,10 @@ Linux / macOS:
 ## Status
 
 - [x] Phase 0: foundations (config, validation, map, shortest distances, demo)
-- [ ] Phase 1: search
-- [ ] Phase 2: adversarial
-- [ ] Phase 3: MDP
-- [ ] Phase 4: ML and RL
-- [ ] Phase 5: comparison and experiments
+- [x] Phase 1: search
+- [x] Phase 2: adversarial
+- [x] Phase 3: MDP
+- [x] Phase 4: ML and RL (Q-learning, model-based learning, learning curve)
+- [x] Phase 5: comparison scene and experiments.py --all
 - [ ] Phase 6: report, slides, demo
+- UI: `python ui.py` (matplotlib; the brief does not allow a web framework)

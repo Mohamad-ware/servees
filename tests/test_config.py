@@ -108,7 +108,7 @@ def test_disconnected_map(tmp_path):
 def test_search_instances_load():
     config = load_config(CONFIG_DIR / "morning.json")
     sizes = {name: len(riders) for name, riders in config.search_instances.items()}
-    assert sizes == {"tiny": 3, "demo": 5, "large": 7}
+    assert sizes == {"tiny": 3, "demo": 5, "large": 7, "comparison": 2}
     first = config.search_instances["tiny"][0]
     assert (first.id, first.pickup, first.dropoff) == ("r1", "cola", "hamra")
 
