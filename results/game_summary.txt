@@ -1,4 +1,4 @@
-Lens 2: game results (commit c89caf6, depth 4, 100 games per cell, seeds 0-99). Regenerate: python experiments.py --game
+Lens 2: game results (commit f5e6369, depth 4, 100 games per cell, seeds 0-99). Regenerate: python experiments.py --game
 
 2 x 2 experiment: our fares minus the rival's, thousand LBP (mean +- 95% CI)
   minimax    vs optimal rival:    -122 +-  104   (won 34/100)   prediction: should do best: it plans for exactly this rival
@@ -19,4 +19,4 @@ Pruning: average nodes visited at the start of 10 games
 Done-when checks for Phase 2:
   [PASS] 2 x 2 experiment with 100 games per cell (brief: at least 30)
   [PASS] alpha-beta (with and without ordering) returns the minimax root value at depths 2-5
-  [PASS] slowest single decision at depth 4: 0.05 s (live demo needs seconds)
+  [PASS] slowest single decision at depth 4: 0.03 s (live demo needs seconds)

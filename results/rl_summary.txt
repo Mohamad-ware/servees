@@ -1,4 +1,4 @@
-Lens 4: RL results (commit 33ec3ad, morning, 10 seeds). Regenerate: python experiments.py --rl
+Lens 4: RL results (commit f5e6369, morning, 10 seeds). Regenerate: python experiments.py --rl
 
 Optimal return (value iteration, empty car at hamra): 697,065 LBP
   action: drive verdun

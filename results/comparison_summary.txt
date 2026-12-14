@@ -1,4 +1,4 @@
-Phase 5: four drivers, one scene (commit 33ec3ad, morning). Regenerate: python experiments.py --compare
+Phase 5: four drivers, one scene (commit f5e6369, morning). Regenerate: python experiments.py --compare
 Car empty at Hamra, riders c1 Cola->Hamra and c2 Sassine->Dora, rival at Mazraa (next to Cola).
 
 Search

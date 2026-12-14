@@ -1,4 +1,4 @@
-Lens 1: search results (commit c89caf6). Regenerate: python experiments.py --search
+Lens 1: search results (commit f5e6369). Regenerate: python experiments.py --search
 
 State space size (reachable states, measured by BFS):
   tiny   3 riders:     324 (upper bound 12 x 3^3 = 324)
@@ -28,4 +28,4 @@ Done-when checks for Phase 1:
   [PASS] exhaustive solver, UCS and A* agree on demo (49 min)
   [PASS] demo: A* (max) cost 49 = UCS cost 49, 58 vs 2,244 expanded (97% fewer, need >= 50%)
   [PASS] large: A* (max) cost 55 = UCS cost 55, 154 vs 19,715 expanded (99% fewer, need >= 50%)
-  [PASS] demo instance: slowest algorithm takes 0.09 s (live demo needs seconds)
+  [PASS] demo instance: slowest algorithm takes 0.21 s (live demo needs seconds)

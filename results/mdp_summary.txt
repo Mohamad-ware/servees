@@ -1,4 +1,4 @@
-Lens 3: MDP results (commit c89caf6, morning). Regenerate: python experiments.py --mdp
+Lens 3: MDP results (commit f5e6369, morning). Regenerate: python experiments.py --mdp
 
 Shift MDP: 21,840 states x 6 actions
   value iteration:  337 sweeps, last change 9.45e-07
